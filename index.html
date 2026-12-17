@@ -1,0 +1,120 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Script Studio - YouTube Script Rewriter</title>
+<meta name="claude:search" content="A YouTube script rewriter: paste an old script, set channel, language, chapters and video length, and get a new title, thumbnail text, description, script and background video keywords. Roman Urdu interface.">
+<style>
+:root{color-scheme:light;--bg:#f9f8f5;--card:#fff;--field:#fcfcfa;--line:#e3e1da;--text:#1f1e1c;--mute:#77756d;--acc:#b23759}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#1c1b19;--card:#262522;--field:#1f1e1b;--line:#43413b;--text:#eeece6;--mute:#a5a298}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#1c1b19;--card:#262522;--field:#1f1e1b;--line:#43413b;--text:#eeece6;--mute:#a5a298}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+body{margin:0;padding:16px;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:690px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+label,h2{display:block;font-size:13px;font-weight:700;margin:10px 0 6px}
+small{color:var(--mute);font-weight:400;font-size:12px}
+input,select,textarea{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+textarea{resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px 20px;font:700 14px system-ui,sans-serif;cursor:pointer}
+button:disabled{opacity:.5}
+.copy{background:var(--card);color:var(--text);border:1px solid var(--line);padding:8px 12px;font-weight:400}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+progress{width:100%;height:6px;accent-color:var(--acc);margin-top:10px}
+[hidden]{display:none!important}
+</style>
+<main>
+<div class="card">
+<label>Purani script <small>(yahan paste karein)</small></label>
+<textarea id="old" rows="8" placeholder="Apni purani script yahan paste karein..."></textarea>
+<div class="row">
+<div><label>Channel ka naam</label><input id="channel" value="Secretos del Subconsciente"></div>
+<div><label>Output ki zaban</label><select id="lang"><option value="Español">Español (Spanish)</option><option>English</option><option>Português</option><option>Français</option><option>Deutsch</option><option>Urdu</option><option>Hindi</option></select></div>
+<div><label>Chapters ki tadaad</label><input id="chapters" type="number" min="1" max="60" value="24"></div>
+<div><label>Video ki lambai (minutes)</label><input id="mins" type="number" min="1" max="180" value="60"></div>
+</div>
+<label>Description ka style <small>(optional, khali chhorein to default)</small></label>
+<textarea id="style" rows="4" placeholder="Misal: Chhoti description, 1 paragraph, bina emoji, aakhir mein 10 hashtags. Ya apni pasand ki koi sample description yahan paste karein."></textarea>
+<div class="btns">
+<button id="gen">✨ Generate</button><button id="kw">🎞️ Background Video Keywords</button>
+<button id="exp">⬇ Export sab kuch</button><small id="status" role="status"></small>
+</div>
+<progress id="bar" max="1" value="0" hidden></progress>
+<p><small>Lambi script mein kai minute lag sakte hain, kyunke woh hissa hissa karke likhi jati hai. Page band na karein.</small></p>
+</div>
+<div id="out"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), ids=['old','channel','lang','chapters','mins','style'];
+ids.forEach(i=>{try{const v=localStorage.getItem(i);if(v!==null)$(i).value=v;if(i==='lang'&&$(i).selectedIndex<0)$(i).selectedIndex=0}catch(e){}
+ $(i).oninput=()=>{try{localStorage.setItem(i,$(i).value)}catch(e){}}});
+const use=n=>window.claude?window.claude.use(n):Promise.resolve(null);
+const results={};
+function box(key,name){
+ if(results[key])return results[key];
+ const d=document.createElement('div');d.className='card';
+ d.innerHTML='<div class="head"><h2></h2><button class="copy">Copy</button></div><textarea></textarea>';
+ d.querySelector('h2').textContent=name;
+ const t=d.querySelector('textarea'),b=d.querySelector('button');
+ t.rows=key==='script'?20:key==='title'?2:6;
+ b.onclick=()=>navigator.clipboard.writeText(t.value).then(()=>b.textContent='Copied ✓',()=>{t.select();b.textContent='Ctrl+C dabayein'});
+ $('out').append(d);
+ return results[key]={name,t};
+}
+function busy(on){$('gen').disabled=$('kw').disabled=$('exp').disabled=on;$('bar').hidden=!on}
+async function run(job){
+ if(!$('old').value.trim()){$('status').textContent='Pehle purani script paste karein.';return}
+ busy(true);$('bar').value=0;
+ try{
+  const sample=await use('sample');
+  if(!sample)throw{message:'Claude yahan available nahi. Page ko claude.ai par signed in ho kar kholein.'};
+  await job(sample);
+  $('status').textContent='Ho gaya ✓';
+ }catch(e){$('status').textContent='Masla: '+(e.message||e.code||'dobara koshish karein')}
+ busy(false);
+}
+$('gen').onclick=()=>run(async sample=>{
+ $('out').textContent='';for(const k in results)delete results[k];
+ const src=$('old').value.trim(), lang=$('lang').value||'English', ch=$('channel').value;
+ const n=Math.min(60,Math.max(1,parseInt($('chapters').value)||24));
+ const mins=Math.min(180,Math.max(1,parseInt($('mins').value)||60));
+ const per=Math.round(mins*140/n), step=Math.max(1,Math.floor(1200/per));
+ $('status').textContent='Title aur outline ban raha hai...';
+ const m=await sample.json(`Rewrite this YouTube video in ${lang} for the channel "${ch}". Make everything original in wording.
+Return only JSON: {"title":"","thumbnail":"","description":"","chapters":["exactly ${n} short chapter titles"]}
+Description style: ${$('style').value||'2 short paragraphs and relevant hashtags'}
+Old script:
+${src.slice(0,12000)}`);
+ box('title','🎬 Title').t.value=m.title||'';
+ box('thumb','🖼️ Thumbnail text').t.value=m.thumbnail||'';
+ box('desc','📝 Description').t.value=m.description||'';
+ const script=box('script','📜 Script').t, list=m.chapters||[];
+ let done='';
+ for(let i=0;i<n;i+=step){
+  const end=Math.min(n,i+step);
+  $('status').textContent=`Chapters ${i+1}-${end} / ${n}...`;
+  const part=src.slice(Math.floor(src.length*i/n),Math.ceil(src.length*end/n));
+  const r=await sample(`You are rewriting a YouTube narration script in ${lang} for "${ch}".
+Full outline: ${list.map((c,j)=>j+1+'. '+c).join(' | ')}
+Write ONLY chapters ${i+1} to ${end}, about ${per} words each, each starting with its number and title. Fresh wording, same theme and tone, no notes to me. ${end<n?'Do not end the video yet.':'End the video naturally.'}
+Previous text ends: ${done.slice(-600)||'(this is the start)'}
+Matching part of the old script:
+${part}`,{cache:false,onText:({text})=>{script.value=done+text}});
+  done+=r.text+'\n\n';script.value=done;$('bar').value=end/n;
+ }
+});
+$('kw').onclick=()=>run(async sample=>{
+ $('status').textContent='Keywords ban rahe hain...';
+ const r=await sample(`List 30 English stock-video search keywords (for Pexels or Pixabay) to use as background footage for this script. One per line, no numbering, nothing else.
+${(results.script?.t.value||$('old').value).slice(0,12000)}`);
+ box('kw','🎞️ Background Video Keywords').t.value=r.text;
+});
+$('exp').onclick=async()=>{
+ if(!Object.keys(results).length){$('status').textContent='Pehle Generate karein, phir export hoga.';return}
+ const data=Object.values(results).map(r=>r.name+'\n\n'+r.t.value).join('\n\n----------\n\n');
+ try{const d=await use('downloads');if(!d)throw 0;await d.save({filename:'script-studio.txt',data});$('status').textContent='Export ho gaya ✓'}
+ catch(e){$('status').textContent='Export nahi hua, Copy button use karein.'}
+};
+</script>
